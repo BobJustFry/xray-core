@@ -36,9 +36,10 @@ type DefaultDialerClient struct {
 	closed          atomic.Bool
 	httpVersion     string
 	// pool of net.Conn, created using dialUploadConn
-	uploadRawPool  *sync.Pool
-	dialUploadConn func(ctxInner context.Context) (net.Conn, error)
-	vupenKill      context.CancelFunc // Vupen (T-075): оборвать установление соединений
+	uploadRawPool     *sync.Pool
+	dialUploadConn    func(ctxInner context.Context) (net.Conn, error)
+	vupenKill         context.CancelFunc // Vupen (T-075): оборвать установление соединений
+	vupenDiagnosticID atomic.Uint64      // assigned lazily only for explicit diagnostics
 }
 
 func (c *DefaultDialerClient) IsClosed() bool {
@@ -62,7 +63,7 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
 	if body != nil {
 		method = c.transportConfig.GetNormalizedUplinkHTTPMethod() // stream-up/one
 	}
-	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), method, url, body)
+	req, err := http.NewRequestWithContext(diagnosticHTTPContext(ctx, c), method, url, body)
 	if err != nil {
 		errors.LogInfoInner(ctx, err, "failed to create HTTP request for "+url)
 		return nil, nil, nil, err
@@ -101,7 +102,7 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
 
 func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, sessionId string, seqStr string, payload buf.MultiBuffer) error {
 	method := c.transportConfig.GetNormalizedUplinkHTTPMethod()
-	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), method, url, nil)
+	req, err := http.NewRequestWithContext(diagnosticHTTPContext(ctx, c), method, url, nil)
 	if err != nil {
 		return err
 	}

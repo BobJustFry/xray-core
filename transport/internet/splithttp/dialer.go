@@ -45,6 +45,9 @@ var (
 )
 
 func getHTTPClient(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig) (DialerClient, *XmuxClient) {
+	if d := diagnosticFrom(ctx); d != nil && d.fresh {
+		return d.isolated(dest, streamSettings), nil
+	}
 	realityConfig := reality.ConfigFromStreamSettings(streamSettings)
 
 	if browser_dialer.HasBrowserDialer() && realityConfig == nil {
@@ -119,7 +122,17 @@ func createHTTPClient(dest net.Destination, streamSettings *internet.MemoryStrea
 	// его outbound закрыт (vupenCloseDialerClient) — иначе рукопожатие с узлом,
 	// который принял TCP и молчит, висело до закрытия сокета узлом.
 	life, kill := context.WithCancel(context.Background())
-	dialContext := func(ctxInner context.Context) (net.Conn, error) {
+	dialContext := func(ctxInner context.Context) (resultConn net.Conn, resultErr error) {
+		if d := diagnosticFrom(ctxInner); d != nil {
+			d.record(VupenDiagnosticEvent{Event: "node_dial_start", HTTP: httpVersion})
+			defer func() {
+				event := "node_dial_returned"
+				if resultErr != nil {
+					event = "node_dial_failed"
+				}
+				d.record(VupenDiagnosticEvent{Event: event, HTTP: httpVersion})
+			}()
+		}
 		ctxInner, stop := vupenDialLife(ctxInner, life)
 		defer stop()
 		var conn net.Conn
@@ -131,6 +144,9 @@ func createHTTPClient(dest net.Destination, streamSettings *internet.MemoryStrea
 		}
 		if err != nil {
 			return nil, err
+		}
+		if d := diagnosticFrom(ctxInner); d != nil {
+			d.record(VupenDiagnosticEvent{Event: "node_socket_connected", HTTP: httpVersion})
 		}
 
 		if realityConfig != nil {

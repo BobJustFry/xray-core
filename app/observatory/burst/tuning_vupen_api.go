@@ -93,6 +93,9 @@ func VupenCheckURLError(raw string) string {
 }
 
 // vupenCheckFiles — первый и второй адрес списка 24 КБ сейчас (для тестов и журнала).
+// VupenDiagnosticCheckURL snapshots the configured primary file without probing.
+func VupenDiagnosticCheckURL() string { primary, _ := vupenCheckFiles(); return primary }
+
 func vupenCheckFiles() (primary, fallback string) {
 	l := vupenCheckList()
 	if len(l) > 0 {
